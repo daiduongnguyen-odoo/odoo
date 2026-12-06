@@ -583,6 +583,7 @@ class PosSession(models.Model):
         cash_payments = payments.filtered_domain([
             ('payment_method_id', '=', cash_pm.id),
             ('pos_order_id.is_singly_invoiced', '=', False),
+            ('pos_order_id.is_globally_invoiced', '=', False),
         ])
         cash_payments_summary = sum(cash_payments.mapped('amount'))
         non_cash_payment_method_ids = self.payment_method_ids - cash_pm
@@ -1061,7 +1062,10 @@ class PosSession(models.Model):
         lines = orders.with_context(hide_combo_title=True)._prepare_account_move_line_data()
         lines_commands = [Command.create(line['account.move.line']) for line in lines]
 
-        payments = orders._prepare_account_move_line_data_for_payments()
+        payments = [
+            pm for pm in orders._prepare_account_move_line_data_for_payments()
+            if not self.currency_id.is_zero(pm['metadata']['amount'])
+        ]
         line_data = [pm['account.move.line'] for pm in payments]
         payment_commands = [Command.create(pm_data) for pm_data in line_data]
         extra_commands = self._prepare_session_closing_extra_line_commands(

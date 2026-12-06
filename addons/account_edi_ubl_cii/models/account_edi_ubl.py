@@ -839,10 +839,13 @@ class AccountEdiUBL(models.AbstractModel):
         else:
             tax_scheme_id = 'VAT'
         if identifier_vals.get('scheme'):
-            normalized_value = self.env['res.partner']._validate_identifier_by_scheme(
-                identifier_vals['scheme'],
-                identifier_vals['value']
-            ).get('value')
+            if identifier_vals['scheme'] == '0245' and commercial_partner.vat:
+                normalized_value = commercial_partner.vat
+            else:
+                normalized_value = self.env['res.partner']._validate_identifier_by_scheme(
+                    identifier_vals['scheme'],
+                    identifier_vals['value']
+                ).get('value')
         else:
             normalized_value = normalize_vat_for_ubl(commercial_partner.country_code, identifier_vals['value'])
 
@@ -2490,6 +2493,7 @@ class AccountEdiUBL(models.AbstractModel):
                 'percentage': percentage,
             })
             allowance_charge_values['attempt_tax_values'] = tax_values = {
+                'name': reason,
                 'amount_type': 'percent',
                 'type_tax_use': odoo_document_type,
                 'ubl_cii_tax_category_code': category_code,

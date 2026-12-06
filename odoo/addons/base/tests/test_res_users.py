@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from lxml import etree
+from markupsafe import Markup
 
 from odoo.api import SUPERUSER_ID
 from odoo.exceptions import AccessError, UserError, ValidationError
@@ -304,8 +305,11 @@ class TestUsers(UsersCommonCase):
         for user in portal_user | public_user:
             with self.subTest(user=user.login), self.assertRaises(ValidationError):
                 user.email = multiple_emails
+            with self.subTest(partner=user.login), self.assertRaises(ValidationError):
+                user.partner_id.email = multiple_emails
 
         internal_user = new_test_user(self.env, 'internal_user', email=multiple_emails)
+        internal_user.partner_id.email = multiple_emails
         with self.assertRaises(ValidationError):
             internal_user.group_ids = self.env.ref('base.group_portal')
 
@@ -355,6 +359,7 @@ class TestUsers(UsersCommonCase):
             'name': 'Foo',
             'login': 'foo',
             'employee': True,
+            'signature': '<p>Foo custom signature</p>',
         })
         foo_before, = user_foo.read()
         del foo_before['create_date']
@@ -370,6 +375,7 @@ class TestUsers(UsersCommonCase):
         self.assertEqual(user_foo.employee, user_bar.employee)
         self.assertNotEqual(user_foo.id, user_bar.id)
         self.assertNotEqual(user_foo.partner_id.id, user_bar.partner_id.id)
+        self.assertEqual(user_bar.signature, Markup('<div>Foo (copy)</div>'), "signature should not be copied but computed from the name")
 
     @mute_logger('odoo.models')
     def test_copy_with_ancestor(self):
@@ -397,7 +403,7 @@ class TestUsers(UsersCommonCase):
         self.assertEqual(user_bar.login, 'bar', "login is given from copy parameters")
         self.assertFalse(user_bar.password, "password should not be copied from original record")
         self.assertEqual(user_bar.name, 'Bar', "name is given from specific partner")
-        self.assertEqual(user_bar.signature, user_foo.signature, "signature should be copied")
+        self.assertEqual(user_bar.signature, Markup('<div>Bar</div>'), "signature should not be copied but computed from the name")
 
 
 @tagged('post_install', '-at_install', 'groups')
@@ -1034,7 +1040,7 @@ class TestApiKeys(UsersCommonCase):
             self.env['res.users.apikeys'].with_user(self.user_internal).generate(
                 self.api_key, 'scope', 'A readonly key', self.tomorrow, readonly=True)
         index = self.env.execute_query(SQL("SELECT index FROM %s WHERE id = %s", capture.records._table_sql, capture.records.id))[0][0]
-        self.assertStartsWith(index, api_key.READONLY_PREFIX)
+        self.assertTrue(index.startswith(api_key.READONLY_PREFIX))
 
 
 class TestResUsersForm(TransactionCase):
