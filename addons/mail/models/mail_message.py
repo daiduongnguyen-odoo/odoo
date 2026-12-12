@@ -212,6 +212,7 @@ class Message(models.Model):
             else:
                 message.is_current_user_or_guest_author = False
 
+    @api.depends_context("uid")
     def _compute_needaction(self):
         """ Need action on a mail.message = notified on my channel """
         my_messages = self.env['mail.notification'].sudo().search([
@@ -586,7 +587,7 @@ class Message(models.Model):
                 followers = self.env['mail.followers'].sudo().search_fetch(domain, ['res_id'])
                 for follower in followers:
                     for mid in docid_msgids[follower.res_id]:
-                        messages_to_check.pop(mid)
+                        messages_to_check.pop(mid, None)
 
             if not messages_to_check:
                 return forbidden

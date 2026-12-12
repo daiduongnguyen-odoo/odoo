@@ -939,12 +939,11 @@ class MrpProduction(models.Model):
             del vals['move_byproduct_ids']
         if 'bom_id' in vals and 'move_byproduct_ids' in vals and 'move_finished_ids' in vals:
             # If byproducts are given, they take precedence over move_finished for byproduts definition
-            bom = self.env['mrp.bom'].browse(vals.get('bom_id'))
-            bom_product = bom.product_id or bom.product_tmpl_id.product_variant_id
+            product_id = vals.get('product_id') or self.product_id.id
             joined_move_ids = vals.get('move_byproduct_ids', [])
             for move_finished in vals.get('move_finished_ids', []):
                 # Remove CREATE lines from finished_ids as they do not reflect the form current state (nor the byproduct vals)
-                if move_finished[0] == Command.CREATE and move_finished[2].get('product_id') != bom_product.id:
+                if move_finished[0] == Command.CREATE and move_finished[2].get('product_id') != product_id:
                     continue
                 joined_move_ids.append(move_finished)
             vals['move_finished_ids'] = joined_move_ids
@@ -1562,14 +1561,15 @@ class MrpProduction(models.Model):
         move_raws_to_adjust._adjust_procure_method()
         moves_to_confirm._action_confirm(merge=False)
         workorder_to_confirm._action_confirm()
-        # run scheduler for moves forecasted to not have enough in stock
-        ignored_mo_ids = self.env.context.get('ignore_mo_ids', [])
-        self.move_raw_ids.with_context(ignore_mo_ids=ignored_mo_ids + self.ids)._trigger_scheduler()
-        self.picking_ids.filtered(
-            lambda p: p.state not in ['cancel', 'done']).action_confirm()
         # Force confirm state only for draft production not for more advanced state like
-        # 'progress' (in case of backorders with some qty_producing)
+        # 'progress' (in case of backorders with some qty_producing). Done before running
+        # the scheduler, as it can merge new needs into these productions.
         self.filtered(lambda mo: mo.state == 'draft').state = 'confirmed'
+        # run scheduler for moves forecasted to not have enough in stock
+        ignored_mo_ids = self.env.context.get('ignore_mo_ids', []) + self.ids
+        self.move_raw_ids.with_context(ignore_mo_ids=ignored_mo_ids)._trigger_scheduler()
+        self.picking_ids.with_context(ignore_mo_ids=ignored_mo_ids).filtered(
+            lambda p: p.state not in ['cancel', 'done']).action_confirm()
         return True
 
     def _link_workorders_and_moves(self):
