@@ -572,6 +572,10 @@ class Partner(models.Model):
             if partner.barcode and self.env['res.partner'].search_count([('barcode', '=', partner.barcode)]) > 1:
                 raise ValidationError(_('Another partner already has this barcode'))
 
+    @api.constrains('email')
+    def _check_users_email(self):
+        self.user_ids.filtered('active')._check_email()
+
     def _update_fields_values(self, fields):
         """ Returns dict of write() values for synchronizing ``fields`` """
         values = {}
@@ -753,7 +757,7 @@ class Partner(models.Model):
             for partner in self:
                 for bank in partner.bank_ids:
                     if bank.acc_holder_name == partner.name:
-                        bank.acc_holder_name = vals['name']
+                        bank.sudo().acc_holder_name = vals['name']
         if 'company_id' in vals:
             company_id = vals['company_id']
             for partner in self:

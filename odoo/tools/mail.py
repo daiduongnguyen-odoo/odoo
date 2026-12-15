@@ -55,6 +55,8 @@ safe_attrs = defs.safe_attrs | frozenset(
      'data-bs-toggle',  # support nav-tabs
      ])
 
+unsafe_attrs = ('data-tooltip-template', 'data-tooltip-info')
+
 defs.link_attrs |= {'xlink:href'}
 
 SANITIZE_TAGS = {
@@ -94,6 +96,9 @@ class _Cleaner(clean.Cleaner):
 
     def __call__(self, doc):
         super(_Cleaner, self).__call__(doc)
+
+        if self.javascript:
+            etree.strip_attributes(doc, *unsafe_attrs)
 
         # if we keep attributes but still remove classes
         if not getattr(self, 'safe_attrs_only', False) and self.strip_classes:
@@ -241,15 +246,15 @@ def html_normalize(src, filter_callback=None):
     src = ustr(src, errors='replace')
     src = INVALID_XML_CHARS.sub('', src)
     # html: remove encoding attribute inside tags
-    doctype = re.compile(r'(<[^>]*\s)(encoding=(["\'][^"\']*?["\']|[^\s\n\r>]+)(\s[^>]*|/)?>)', re.IGNORECASE | re.DOTALL)
+    doctype = re.compile(r'(<(?=[^<>]*>)[^<>]*\s)(encoding=(["\'][^"\'<>]*?["\']|[^\s\n\r<>]+)(\s[^<>]*|/)?>)', re.IGNORECASE | re.DOTALL)
     src = doctype.sub(u"", src)
 
     try:
-        src = src.replace('--!>', '-->')
-        src = re.sub(r'(<!-->|<!--->)', '<!-- -->', src)
         # On the specific case of Outlook desktop it adds unnecessary '<o:.*></o:.*>' tags which are parsed
         # in '<p></p>' which may alter the appearance (eg. spacing) of the mail body
-        src = re.sub(r'</?o:.*?>', '', src)
+        src = re.sub(r'</?o:[^<>\n]*?>', '', src)
+        src = src.replace('--!>', '-->')
+        src = re.sub(r'(<!-->|<!--->)', '<!-- -->', src)
         doc = html.fromstring(src)
     except etree.ParserError as e:
         # HTML comment only string, whitespace only..
@@ -262,7 +267,10 @@ def html_normalize(src, filter_callback=None):
         for el in doc.iter(tag=etree.Element):
             tag_quote(el)
 
-    doc = html.fromstring(html.tostring(doc))
+    serialized = html.tostring(doc, encoding='unicode')
+    serialized = serialized.replace('--!>', '-->')
+    serialized = re.sub(r'(<!-->|<!--->)', '<!-- -->', serialized)
+    doc = html.fromstring(serialized)
 
     if filter_callback:
         doc = filter_callback(doc)

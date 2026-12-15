@@ -79,16 +79,17 @@ class AdyenController(http.Controller):
         :return: The JSON-formatted content of the response
         :rtype: dict
         """
-        # Check that the transaction details have not been altered. This allows preventing users
-        # from validating transactions by paying less than agreed upon.
-        if not payment_utils.check_access_token(
-            access_token, reference, converted_amount, currency_id, partner_id
-        ):
-            raise ValidationError("Adyen: " + _("Received tampered payment request data."))
-
         # Prepare the payment request to Adyen
         provider_sudo = request.env['payment.provider'].sudo().browse(provider_id).exists()
         tx_sudo = request.env['payment.transaction'].sudo().search([('reference', '=', reference)])
+
+        # Check that the transaction details have not been altered. This allows preventing users
+        # from validating transactions by paying less than agreed upon.
+        if not payment_utils.check_access_token(
+            access_token, tx_sudo.id, converted_amount, currency_id, partner_id
+        ):
+            raise ValidationError("Adyen: " + _("Received tampered payment request data."))
+
         partner_country_code = (
             tx_sudo.partner_country_id.code or provider_sudo.company_id.country_id.code or 'NL'
         )
@@ -192,7 +193,7 @@ class AdyenController(http.Controller):
             reference, pprint.pformat(response_content)
         )
         request.env['payment.transaction'].sudo()._handle_notification_data(
-            'adyen', dict(response_content, merchantReference=reference),  # Match the transaction
+            'adyen', response_content,
         )
 
         return response_content

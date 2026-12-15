@@ -698,15 +698,15 @@ class IrActionsServer(models.Model):
                 continue
             payload = {
                 'id': 1,
-                '_model': self.model_id.model,
+                '_model': action.model_id.model,
                 '_name': action.name,
             }
-            if self.model_id:
-                sample_record = self.env[self.model_id.model].with_context(active_test=False).search([], limit=1)
+            if action.model_id:
+                sample_record = self.env[action.model_id.model].with_context(active_test=False).search([], limit=1)
                 for field in action.webhook_field_ids:
                     if sample_record:
                         payload['id'] = sample_record.id
-                        payload.update(sample_record.read(self.webhook_field_ids.mapped('name'), load=None)[0])
+                        payload.update(sample_record.read(action.webhook_field_ids.mapped('name'), load=None)[0])
                     else:
                         payload[field.name] = WEBHOOK_SAMPLE_VALUES[field.ttype] if field.ttype in WEBHOOK_SAMPLE_VALUES else WEBHOOK_SAMPLE_VALUES[None]
             action.webhook_sample_payload = json.dumps(payload, indent=4, sort_keys=True, default=str)
@@ -777,8 +777,9 @@ class IrActionsServer(models.Model):
 
     def _run_action_multi(self, eval_context=None):
         res = False
+        env = eval_context['env'] if eval_context else self.env
         for act in self.child_ids.sorted():
-            res = act.run() or res
+            res = act.with_env(env).run() or res
         return res
 
     def _run_action_object_write(self, eval_context=None):
@@ -899,7 +900,8 @@ class IrActionsServer(models.Model):
         active_id
             id of the current object (single mode)
         active_model
-            current model that should equal the action's model
+            model of the records in the calling context; when it differs from
+            the action's model, only Python and multi actions run
         active_ids (optional)
            ids of the current records (mass mode). If ``active_ids`` and
            ``active_id`` are present, ``active_ids`` is given precedence.
@@ -921,6 +923,16 @@ class IrActionsServer(models.Model):
                         action.name, self.env.user.login, model_name,
                     )
                     raise
+
+            other_model_ids = self._context.get('active_model') != action.model_name and (
+                self._context.get('active_id') or self._context.get('active_ids'))
+            if other_model_ids and action.state not in ('code', 'multi'):
+                # Python and multi actions do not use the context records directly
+                _logger.warning(
+                    "Server action %r ignored: the active records are not %s records; got %s.",
+                    action.name, action.model_name, self._context.get('active_model'),
+                )
+                continue
 
             eval_context = self._get_eval_context(action)
             records = eval_context.get('record') or eval_context['model']
